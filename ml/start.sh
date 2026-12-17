@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# 모델 서버 두 개(RetinexFormer, Real-ESRGAN)를 설치부터 실행까지 한 번에 처리한다.
+#   bash start.sh         설치(처음 한 번) + 실행
+#   bash start.sh stop    중지
+# 로그: logs/retinex.log, logs/realesrgan.log
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# 이름 | 폴더 | 모듈 | 경로 | 포트
+SERVICES=(
+  "retinex|RetinexFormer|retinex_service|/enhance|9000"
+  "realesrgan|Real-ESRGAN|realesrgan_service|/upscale|9001"
+)
+READY_TIMEOUT=900  # 첫 실행은 가중치 다운로드까지 기다린다 (초)
+
+export MAMBA_ROOT_PREFIX="$PWD/.micromamba"
+MAMBA="$MAMBA_ROOT_PREFIX/micromamba"
+# 기본 이미지에 깔린 Python 패키지가 섞이지 않게 한다.
+unset PYTHONPATH
+export PYTHONNOUSERSITE=1
+# basicsr을 빌드할 때 pip이 최신 PyTorch(수 GB)를 따로 받지 않고 환경에 설치된 것을 쓰게 한다.
+# (pip에서는 이 변수의 값이 0일 때 --no-build-isolation이 켜진다.)
+export PIP_NO_BUILD_ISOLATION=0
+mkdir -p logs "$MAMBA_ROOT_PREFIX"
+
+die() { echo "오류: $*" >&2; exit 1; }
+
+is_running() {
+  [ -f "logs/$1.pid" ] && kill -0 "$(cat "logs/$1.pid")" 2>/dev/null
+}
+
+stop() {
+  local name pid
+  for s in "${SERVICES[@]}"; do
+    name=${s%%|*}
+    if is_running "$name"; then
+      pid=$(cat "logs/$name.pid")
+      kill "$pid"
+      for _ in {1..15}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+      kill -9 "$pid" 2>/dev/null || true
+      echo "[$name] 중지됨"
+    fi
+    rm -f "logs/$name.pid"
+  done
+}
+
+install_env() {  # 이름, 폴더
+  local yml="$2/env/$VARIANT.yml" prefix="$MAMBA_ROOT_PREFIX/envs/$1-$VARIANT"
+  # 설치가 끝까지 성공했을 때만 yml 사본을 남긴다. 중단됐거나 yml이 바뀌면 다시 설치한다.
+  cmp -s "$yml" "$prefix/installed.yml" && return
+  echo "[$1] 환경 설치 중 ($yml). 몇 분 걸립니다."
+  rm -rf "$prefix"
+  "$MAMBA" create -y -q -p "$prefix" -f "$yml"
+  cp "$yml" "$prefix/installed.yml"
+}
+
+check_gpu() {  # 이 PyTorch가 실제로 GPU 연산을 할 수 있는지 확인한다.
+  "$MAMBA_ROOT_PREFIX/envs/retinex-cu118/bin/python" -W ignore -c \
+    "import torch; print('GPU:', torch.cuda.get_device_name(0)); torch.ones(1).cuda() + 1" \
+    || die "PyTorch 2.1(CUDA 11.8)이 이 GPU에서 동작하지 않습니다. RTX 50 시리즈는 지원하지 않으니 RTX 30/40 시리즈 등을 선택하세요."
+}
+
+start() {
+  local name dir module path port waited ip ext
+  command -v curl >/dev/null || die "curl이 필요합니다: apt-get update && apt-get install -y curl"
+  if nvidia-smi >/dev/null 2>&1; then VARIANT=cu118; else VARIANT=cpu; echo "GPU가 없어 CPU로 실행합니다 (느림)."; fi
+
+  if [ ! -x "$MAMBA" ]; then
+    curl -fsSL --retry 3 -o "$MAMBA.tmp" \
+      https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-64
+    chmod +x "$MAMBA.tmp" && mv "$MAMBA.tmp" "$MAMBA"
+  fi
+  for s in "${SERVICES[@]}"; do IFS='|' read -r name dir _ <<< "$s"; install_env "$name" "$dir"; done
+  if [ "$VARIANT" = cu118 ]; then check_gpu; fi
+
+  for s in "${SERVICES[@]}"; do
+    IFS='|' read -r name dir module path port <<< "$s"
+    if is_running "$name"; then echo "[$name] 이미 실행 중"; continue; fi
+    # nohup: SSH 연결이 끊겨도 계속 실행한다.
+    (cd "$dir" && PYTHONUNBUFFERED=1 exec nohup "$MAMBA_ROOT_PREFIX/envs/$name-$VARIANT/bin/python" \
+      -m uvicorn "$module:app" --host 0.0.0.0 --port "$port") > "logs/$name.log" 2>&1 < /dev/null &
+    echo $! > "logs/$name.pid"
+  done
+
+  for s in "${SERVICES[@]}"; do
+    IFS='|' read -r name dir module path port <<< "$s"
+    echo "[$name] 가중치 준비 및 모델 로딩 대기 중..."
+    waited=0
+    until curl -sf -o /dev/null "http://127.0.0.1:$port/docs"; do
+      is_running "$name" || { tail -n 20 "logs/$name.log"; die "$name 실행 실패 (logs/$name.log)"; }
+      [ "$waited" -lt "$READY_TIMEOUT" ] || die "$name 준비 시간 초과 (logs/$name.log)"
+      sleep 2; waited=$((waited + 2))
+    done
+    # 다른 프로세스가 포트를 이미 쓰고 있어 응답한 경우를 걸러낸다.
+    is_running "$name" || { tail -n 20 "logs/$name.log"; die "$name 실행 실패 (logs/$name.log)"; }
+  done
+
+  echo
+  echo "준비 완료. backend의 .env에 아래 값을 넣으세요."
+  for s in "${SERVICES[@]}"; do
+    IFS='|' read -r name dir module path port <<< "$s"
+    # vast.ai는 내부 포트를 임의의 외부 포트에 연결하고, 그 번호를 환경변수로 알려준다.
+    ip=${PUBLIC_IPADDR:-localhost}; ext="VAST_TCP_PORT_$port"; ext=${!ext:-}
+    if [ "$ip" != localhost ] && [ -z "$ext" ]; then
+      echo "# 주의: $port 포트가 외부에 열려 있지 않습니다. 인스턴스를 만들 때 -p $port:$port 를 추가하세요." >&2
+    fi
+    echo "${name^^}_URL=http://$ip:${ext:-$port}$path"
+  done
+}
+
+case "${1:-start}" in
+  start) start ;;
+  stop) stop ;;
+  *) die "사용법: bash start.sh [start|stop]" ;;
+esac
