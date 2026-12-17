@@ -30,7 +30,8 @@ die() { echo "오류: $*" >&2; exit 1; }
 trap 'echo "오류: start.sh $LINENO번째 줄에서 실패했습니다: $BASH_COMMAND" >&2' ERR
 
 is_running() {
-  [ -f "logs/$1.pid" ] && kill -0 "$(cat "logs/$1.pid")" 2>/dev/null
+  # 서버를 껐다 켜면 예전 번호를 다른 프로세스가 쓸 수 있으므로, 우리가 띄운 서버인지도 확인한다.
+  [ -f "logs/$1.pid" ] && grep -qa "_service:app" "/proc/$(cat "logs/$1.pid")/cmdline" 2>/dev/null
 }
 
 stop() {
