@@ -3,7 +3,7 @@
 #   bash start.sh         설치(처음 한 번) + 실행
 #   bash start.sh stop    중지
 # 로그: logs/retinex.log, logs/realesrgan.log
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # 이름 | 폴더 | 모듈 | 경로 | 포트
@@ -13,7 +13,9 @@ SERVICES=(
 )
 READY_TIMEOUT=900  # 첫 실행은 가중치 다운로드까지 기다린다 (초)
 
-export MAMBA_ROOT_PREFIX="$PWD/.micromamba"
+# 설치 위치. 네트워크 볼륨(RunPod의 /workspace 등)은 느리고 용량 제한이 있으니 로컬 디스크로 바꾸는 것이 좋다.
+#   ML_ENV_DIR=/root/ml-env bash start.sh
+export MAMBA_ROOT_PREFIX="${ML_ENV_DIR:-$PWD/.micromamba}"
 MAMBA="$MAMBA_ROOT_PREFIX/micromamba"
 # 기본 이미지에 깔린 Python 패키지가 섞이지 않게 한다.
 unset PYTHONPATH
@@ -24,6 +26,8 @@ export PIP_NO_BUILD_ISOLATION=0
 mkdir -p logs "$MAMBA_ROOT_PREFIX"
 
 die() { echo "오류: $*" >&2; exit 1; }
+# 예상하지 못한 곳에서 실패해도 조용히 끝나지 않게 한다.
+trap 'echo "오류: start.sh $LINENO번째 줄에서 실패했습니다: $BASH_COMMAND" >&2' ERR
 
 is_running() {
   [ -f "logs/$1.pid" ] && kill -0 "$(cat "logs/$1.pid")" 2>/dev/null
@@ -50,7 +54,10 @@ install_env() {  # 이름, 폴더
   cmp -s "$yml" "$prefix/installed.yml" && return
   echo "[$1] 환경 설치 중 ($yml). 몇 분 걸립니다."
   rm -rf "$prefix"
-  "$MAMBA" create -y -q -p "$prefix" -f "$yml"
+  "$MAMBA" create -y -p "$prefix" -f "$yml" || {
+    df -h "$MAMBA_ROOT_PREFIX" /tmp >&2
+    die "[$1] 환경 설치 실패. 위쪽 오류 메시지와 남은 디스크 용량(Avail)을 확인하세요."
+  }
   cp "$yml" "$prefix/installed.yml"
 }
 
@@ -61,7 +68,7 @@ check_gpu() {  # 이 PyTorch가 실제로 GPU 연산을 할 수 있는지 확인
 }
 
 start() {
-  local name dir module path port waited ip ext
+  local name dir module path port waited ip ext runpod
   command -v curl >/dev/null || die "curl이 필요합니다: apt-get update && apt-get install -y curl"
   if nvidia-smi >/dev/null 2>&1; then VARIANT=cu118; else VARIANT=cpu; echo "GPU가 없어 CPU로 실행합니다 (느림)."; fi
 
@@ -99,10 +106,11 @@ start() {
   echo "준비 완료. backend의 .env에 아래 값을 넣으세요."
   for s in "${SERVICES[@]}"; do
     IFS='|' read -r name dir module path port <<< "$s"
-    # vast.ai는 내부 포트를 임의의 외부 포트에 연결하고, 그 번호를 환경변수로 알려준다.
-    ip=${PUBLIC_IPADDR:-localhost}; ext="VAST_TCP_PORT_$port"; ext=${!ext:-}
+    # vast.ai와 RunPod은 내부 포트를 임의의 외부 포트에 연결하고, 그 번호를 환경변수로 알려준다.
+    ip=${PUBLIC_IPADDR:-${RUNPOD_PUBLIC_IP:-localhost}}
+    ext="VAST_TCP_PORT_$port"; runpod="RUNPOD_TCP_PORT_$port"; ext=${!ext:-${!runpod:-}}
     if [ "$ip" != localhost ] && [ -z "$ext" ]; then
-      echo "# 주의: $port 포트가 외부에 열려 있지 않습니다. 인스턴스를 만들 때 -p $port:$port 를 추가하세요." >&2
+      echo "# 주의: $port 포트가 외부에 열려 있지 않습니다. vast.ai는 Docker 옵션에 -p $port:$port, RunPod은 TCP 포트에 $port 를 추가하세요." >&2
     fi
     echo "${name^^}_URL=http://$ip:${ext:-$port}$path"
   done
