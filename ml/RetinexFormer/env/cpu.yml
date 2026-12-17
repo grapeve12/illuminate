@@ -1,0 +1,17 @@
+name: fridai-retinexformer-cpu
+channels:
+  - pytorch
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - pytorch=2.1.2
+  - cpuonly
+  - mkl<2024.1  # 최신 mkl에서는 이 버전의 PyTorch import가 실패한다
+  - numpy=1.26.4  # PyTorch 2.1은 NumPy 2와 호환되지 않는다
+  - pip:
+      - fastapi>=0.110
+      - uvicorn[standard]>=0.29
+      - python-multipart>=0.0.9
+      - opencv-python-headless==4.11.0.86
+      - einops==0.8.2

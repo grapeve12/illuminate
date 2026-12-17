@@ -1,0 +1,28 @@
+name: fridai-realesrgan-cu118
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - pytorch=2.1.2
+  - torchvision=0.16.2
+  - pytorch-cuda=11.8
+  - mkl<2024.1  # 최신 mkl에서는 이 버전의 PyTorch import가 실패한다
+  # opencv-python이 쓰는 시스템 라이브러리
+  - libgl
+  - glib
+  - numpy=1.26.4  # PyTorch 2.1은 NumPy 2와 호환되지 않는다
+  # basicsr 소스 빌드에 필요
+  - setuptools=72.1.0
+  - cython
+  - pip:
+      - fastapi>=0.110
+      - uvicorn[standard]>=0.29
+      - python-multipart>=0.0.9
+      - opencv-python==4.11.0.86
+      - basicsr==1.4.2
+      - facexlib==0.3.0
+      - gfpgan==1.3.8
+      - realesrgan==0.3.0
