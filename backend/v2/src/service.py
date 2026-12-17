@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from src.db import Job, JobStatus
 from src.events import publish
 from src.queue import enqueue
+from src.storage import save
 
 # 여기에 없는 상태(COMPLETED, FAILED, CANCELLED)는 종료 상태다.
 ALLOWED_TRANSITIONS = {
@@ -57,8 +58,9 @@ class JobService:
     def __init__(self, repo: JobRepository) -> None:
         self.repo = repo
 
-    def create_job(self) -> Job:
-        job = self.repo.save(Job(status=JobStatus.PENDING))
+    def create_job(self, image: bytes | None) -> Job:
+        input_uri = save(image) if image is not None else None
+        job = self.repo.save(Job(status=JobStatus.PENDING, input_uri=input_uri))
         enqueue(job.id)
         return job
 
@@ -71,13 +73,19 @@ class JobService:
     def list_jobs(self) -> list[Job]:
         return self.repo.get_all()
 
-    def update_status(self, job_id: int, status: JobStatus) -> Job:
+    def set_enhanced_uri(self, job_id: int, uri: str) -> Job:
+        job = self.get_job(job_id)
+        job.enhanced_uri = uri
+        return self.repo.save(job)
+
+    def update_status(self, job_id: int, status: JobStatus, result_uri: str | None = None) -> Job:
         job = self.get_job(job_id)
         if status not in ALLOWED_TRANSITIONS.get(JobStatus(job.status), set()):
             raise InvalidStateTransitionError(
                 f"'{job.status}' 상태에서 '{status.value}'로 전환할 수 없습니다."
             )
         job.status = status
+        job.result_uri = result_uri
         if status == JobStatus.RUNNING:
             job.started_at = datetime.now()
         elif status in (JobStatus.COMPLETED, JobStatus.FAILED):

@@ -42,4 +42,7 @@ class Job(Base):
     created_at: Mapped[datetime | None] = mapped_column(default=datetime.now)
     started_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
+    input_uri: Mapped[str | None]  # 원본
+    enhanced_uri: Mapped[str | None]  # 중간 결과 (RetinexFormer)
+    result_uri: Mapped[str | None]  # 최종 결과 (Real-ESRGAN)
     error: Mapped[str | None]

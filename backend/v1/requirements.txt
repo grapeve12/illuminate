@@ -4,3 +4,4 @@ sqlalchemy>=2,<3
 psycopg[binary]
 python-dotenv
 requests
+python-multipart

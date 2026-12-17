@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from src.db import Job, JobStatus
+from src.storage import save
 
 
 class AppError(Exception):
@@ -32,8 +33,9 @@ class JobService:
     def __init__(self, repo: JobRepository) -> None:
         self.repo = repo
 
-    def create_job(self) -> Job:
-        return self.repo.save(Job(status=JobStatus.PENDING))
+    def create_job(self, image: bytes | None) -> Job:
+        input_uri = save(image) if image is not None else None
+        return self.repo.save(Job(status=JobStatus.PENDING, input_uri=input_uri))
 
     def get_job(self, job_id: int) -> Job:
         job = self.repo.get_by_id(job_id)
@@ -41,10 +43,22 @@ class JobService:
             raise NotFoundError("Job을 찾을 수 없습니다.")
         return job
 
-    def update_status(self, job_id: int, status: JobStatus, error: str | None = None) -> Job:
+    def set_enhanced_uri(self, job_id: int, uri: str) -> Job:
+        job = self.get_job(job_id)
+        job.enhanced_uri = uri
+        return self.repo.save(job)
+
+    def update_status(
+        self,
+        job_id: int,
+        status: JobStatus,
+        error: str | None = None,
+        result_uri: str | None = None,
+    ) -> Job:
         job = self.get_job(job_id)
         job.status = status
         job.error = error
+        job.result_uri = result_uri
         if status == JobStatus.RUNNING:
             job.started_at = datetime.now()
         elif status in (JobStatus.COMPLETED, JobStatus.FAILED):

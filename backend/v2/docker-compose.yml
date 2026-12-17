@@ -47,6 +47,8 @@ services:
       REDIS_PORT: "6379"
     ports:
       - "${API_PORT:-8000}:8000"
+    volumes:
+      - images:/app/images  # worker와 함께 쓴다
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2)"]
@@ -82,8 +84,10 @@ services:
       BENCHMARK_MODE: ${BENCHMARK_MODE:-false}
     volumes:
       - ./assets:/app/assets:ro
+      - images:/app/images
     command: ["python", "worker.py"]
     restart: unless-stopped
 
 volumes:
+  images:
   postgres_data:

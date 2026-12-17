@@ -17,6 +17,7 @@ services:
       DB_PASSWORD: "fridai"
     volumes:
       - ./assets:/app/assets:ro
+      - images:/app/images
     depends_on:
       db:
         condition: service_healthy
@@ -38,4 +39,5 @@ services:
       retries: 20
 
 volumes:
+  images:
   pgdata:

@@ -1,7 +1,7 @@
 # API 요청/응답 형식과 엔드포인트를 정의한다.
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse
@@ -24,6 +24,9 @@ class JobResponse(BaseModel):
     created_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    input_uri: str | None
+    enhanced_uri: str | None
+    result_uri: str | None
 
     model_config = {"from_attributes": True}
 
@@ -34,8 +37,12 @@ def get_job_service(db: Session = Depends(get_db, scope="function")) -> JobServi
 
 
 @router.post("", response_model=JobResponse, status_code=201)
-def create_job(service: JobService = Depends(get_job_service)) -> Job:
-    return service.create_job()
+def create_job(
+    image: UploadFile | None = None, service: JobService = Depends(get_job_service)
+) -> Job:
+    if image and not (image.content_type or "").startswith("image/"):
+        raise HTTPException(400, "이미지 파일만 올릴 수 있습니다.")
+    return service.create_job(image.file.read() if image else None)
 
 
 @router.get("/{job_id}", response_model=JobResponse)

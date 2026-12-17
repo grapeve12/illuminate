@@ -3,10 +3,12 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.db import Base, engine
 from src.router import router
 from src.service import AppError
+from src.storage import IMAGE_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s - %(message)s")
 Base.metadata.create_all(engine)
@@ -20,6 +22,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router)
+app.mount("/images", StaticFiles(directory=IMAGE_DIR))
 
 
 @app.exception_handler(AppError)
