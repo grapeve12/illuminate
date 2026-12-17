@@ -3,7 +3,7 @@
 저조도 이미지 복원 웹 서비스에 필요한 세 가지 ML 모델을 서빙합니다.
 1. 저조도 복원 모델 `RetinexFormer`
 2. 업스케일링 모델 `Real-ESRGAN`
-3. 얼굴 탐지 모델 `InsightFace` (CPU 실행)
+3. 얼굴 탐지 모델 `InsightFace` (CPU)
 
 ## 배포 환경 (RunPod)
 
@@ -36,7 +36,7 @@ tmux를 설치하여 각 모델의 HTTP 로그를 분할창으로 조회할 수 
 ```
 apt-get update && apt-get install -y tmux    # 없을 때만
 cd /workspace/illuminate/ml
-tmux new-session -s logs 'tail -f logs/retinex.log' \; split-window -h 'tail -f logs/realesrgan.log'
+tmux new-session -s logs 'tail -f logs/retinex.log' \; split-window -h 'tail -f logs/realesrgan.log' \; split-window -h 'tail -f logs/face.log' \; select-layout even-horizontal
 ```
 
 `http://<RUNPOD_PUBLIC_IP>:<MAPPED_PORT>/docs`에 접속하여 엔드포인트를 실험할 수 있습니다.
