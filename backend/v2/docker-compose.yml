@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: ai-job-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ai_job_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_job_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    container_name: ai-job-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    image: ai-inference-server:latest
+    container_name: ai-inference-server
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-ai_job_db}
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    ports:
+      - "${API_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build: .
+    image: ai-inference-worker:latest
+    # container_name을 지정하지 않는다: `docker compose up -d --scale worker=N`으로 Worker 수를 늘릴 수 있게 하기 위함.
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-ai_job_db}
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # 모델 서버 URL (.env에서 지정). 비어 있으면 sleep 시뮬레이션으로 동작한다.
+      RETINEX_URL: ${RETINEX_URL:-}
+      REALESRGAN_URL: ${REALESRGAN_URL:-}
+      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-120}
+      INPUT_IMAGE_PATH: /app/assets/sample.png
+      PROCESSING_TIME_SECONDS: ${PROCESSING_TIME_SECONDS:-10}
+      BENCHMARK_MODE: ${BENCHMARK_MODE:-false}
+    volumes:
+      - ./assets:/app/assets:ro
+    command: ["python", "worker.py"]
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

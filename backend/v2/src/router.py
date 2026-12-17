@@ -1,0 +1,55 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from sse_starlette.sse import EventSourceResponse
+
+from src.db import SessionLocal, get_db
+from src.events import subscribe
+from src.models import Job
+from src.repository import JobRepository
+from src.schemas import JobResponse, JobUpdate
+from src.service import JobService
+
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+# scope="function": 응답 전에 세션을 닫아, SSE 스트림이 열려 있는 동안 DB 연결을 붙잡지 않게 한다.
+def get_job_service(db: Session = Depends(get_db, scope="function")) -> JobService:
+    return JobService(JobRepository(db))
+
+
+@router.post("", response_model=JobResponse, status_code=201)
+def create_job(service: JobService = Depends(get_job_service)) -> Job:
+    return service.create_job()
+
+
+@router.get("/{job_id}", response_model=JobResponse)
+def get_job(job_id: int, service: JobService = Depends(get_job_service)) -> Job:
+    return service.get_job(job_id)
+
+
+@router.get("", response_model=list[JobResponse])
+def list_jobs(service: JobService = Depends(get_job_service)) -> list[Job]:
+    return service.list_jobs()
+
+
+@router.put("/{job_id}", response_model=JobResponse)
+def update_job(job_id: int, job: JobUpdate, service: JobService = Depends(get_job_service)) -> Job:
+    return service.update_status(job_id, job.status)
+
+
+@router.delete("/{job_id}", status_code=204)
+def delete_job(job_id: int, service: JobService = Depends(get_job_service)) -> None:
+    service.delete_job(job_id)
+
+
+def _get_status(job_id: int) -> str:
+    with SessionLocal() as db:
+        return JobService(JobRepository(db)).get_job(job_id).status
+
+
+@router.get("/{job_id}/events")
+def stream_job_events(
+    job_id: int, service: JobService = Depends(get_job_service)
+) -> EventSourceResponse:
+    service.get_job(job_id)  # 없는 Job이면 스트림을 열기 전에 404를 반환한다.
+    return EventSourceResponse(subscribe(job_id, _get_status))

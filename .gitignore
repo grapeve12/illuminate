@@ -2,3 +2,8 @@
 /*
 !/.gitignore
 !/ml/
+!/backend/
+/backend/backend/
+.env
+.venv/
+__pycache__/

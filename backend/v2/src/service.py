@@ -1,0 +1,61 @@
+from datetime import datetime
+
+from src.events import publish
+from src.exceptions import InvalidStateTransitionError, NotFoundError
+from src.models import Job, JobStatus
+from src.queue import enqueue
+from src.repository import JobRepository
+
+# 여기에 없는 상태(COMPLETED, FAILED, CANCELLED)는 종료 상태다.
+ALLOWED_TRANSITIONS = {
+    JobStatus.PENDING: {JobStatus.RUNNING, JobStatus.CANCELLED},
+    # RUNNING -> PENDING은 실패한 Job을 재시도할 때 쓴다.
+    JobStatus.RUNNING: {
+        JobStatus.PENDING,
+        JobStatus.COMPLETED,
+        JobStatus.FAILED,
+        JobStatus.CANCELLED,
+    },
+}
+
+
+class JobService:
+    def __init__(self, repo: JobRepository) -> None:
+        self.repo = repo
+
+    def create_job(self) -> Job:
+        job = self.repo.save(Job(status=JobStatus.PENDING))
+        enqueue(job.id)
+        return job
+
+    def get_job(self, job_id: int) -> Job:
+        job = self.repo.get_by_id(job_id)
+        if not job:
+            raise NotFoundError("Job을 찾을 수 없습니다.")
+        return job
+
+    def list_jobs(self) -> list[Job]:
+        return self.repo.get_all()
+
+    def update_status(self, job_id: int, status: JobStatus) -> Job:
+        job = self.get_job(job_id)
+        if status not in ALLOWED_TRANSITIONS.get(JobStatus(job.status), set()):
+            raise InvalidStateTransitionError(
+                f"'{job.status}' 상태에서 '{status.value}'로 전환할 수 없습니다."
+            )
+        job.status = status
+        if status == JobStatus.RUNNING:
+            job.started_at = datetime.now()
+        elif status in (JobStatus.COMPLETED, JobStatus.FAILED):
+            job.completed_at = datetime.now()
+        job = self.repo.save(job)
+        publish(job_id, status)
+        return job
+
+    def increment_retry_count(self, job_id: int) -> Job:
+        job = self.get_job(job_id)
+        job.retry_count += 1
+        return self.repo.save(job)
+
+    def delete_job(self, job_id: int) -> None:
+        self.repo.delete(self.get_job(job_id))

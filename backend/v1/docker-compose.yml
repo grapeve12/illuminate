@@ -1,0 +1,41 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PROCESSING_TIME_SECONDS: ${PROCESSING_TIME_SECONDS:-10}
+      # 모델 서버 URL (.env에서 지정). 비어 있으면 sleep 시뮬레이션으로 동작한다.
+      RETINEX_URL: ${RETINEX_URL:-}
+      REALESRGAN_URL: ${REALESRGAN_URL:-}
+      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-120}
+      INPUT_IMAGE_PATH: /app/assets/sample.png
+      DB_HOST: "db"
+      DB_PORT: "5432"
+      DB_NAME: "fridai"
+      DB_USER: "fridai"
+      DB_PASSWORD: "fridai"
+    volumes:
+      - ./assets:/app/assets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: "fridai"
+      POSTGRES_USER: "fridai"
+      POSTGRES_PASSWORD: "fridai"
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fridai -d fridai"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
