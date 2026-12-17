@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 모델 서버 두 개(RetinexFormer, Real-ESRGAN)를 설치부터 실행까지 한 번에 처리한다.
+# 모델 서버 세 개(RetinexFormer, Real-ESRGAN, 얼굴 탐지)를 설치부터 실행까지 한 번에 처리한다.
 #   bash start.sh         설치(처음 한 번) + 실행
 #   bash start.sh stop    중지
-# 로그: logs/retinex.log, logs/realesrgan.log
+# 로그: logs/retinex.log, logs/realesrgan.log, logs/face.log
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -10,6 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 SERVICES=(
   "retinex|RetinexFormer|retinex_service|/enhance|9000"
   "realesrgan|Real-ESRGAN|realesrgan_service|/upscale|9001"
+  "face|Face-Detection|face_service|/detect_faces|9002"
 )
 READY_TIMEOUT=900  # 첫 실행은 가중치 다운로드까지 기다린다 (초)
 
@@ -51,6 +52,7 @@ stop() {
 
 install_env() {  # 이름, 폴더
   local yml="$2/env/$VARIANT.yml" prefix="$MAMBA_ROOT_PREFIX/envs/$1-$VARIANT"
+  [ -f "$yml" ] || yml="$2/env/cpu.yml"  # 얼굴 탐지는 GPU 없이 실행한다
   # 설치가 끝까지 성공했을 때만 yml 사본을 남긴다. 중단됐거나 yml이 바뀌면 다시 설치한다.
   cmp -s "$yml" "$prefix/installed.yml" && return
   echo "[$1] 환경 설치 중 ($yml). 몇 분 걸립니다."
@@ -104,7 +106,7 @@ start() {
   done
 
   echo
-  echo "준비 완료. backend의 .env에 아래 값을 넣으세요."
+  echo "준비 완료. FACE_URL은 frontend의 .env.local에, 나머지는 backend의 .env에 넣으세요."
   for s in "${SERVICES[@]}"; do
     IFS='|' read -r name dir module path port <<< "$s"
     # vast.ai와 RunPod은 내부 포트를 임의의 외부 포트에 연결하고, 그 번호를 환경변수로 알려준다.

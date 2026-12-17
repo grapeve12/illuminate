@@ -1,14 +1,15 @@
 # Model Service
 
-저조도 이미지 복원 웹 서비스에 필요한 두 가지 ML 모델을 서빙합니다.
+저조도 이미지 복원 웹 서비스에 필요한 세 가지 ML 모델을 서빙합니다.
 1. 저조도 복원 모델 `RetinexFormer`
 2. 업스케일링 모델 `Real-ESRGAN`
+3. 얼굴 탐지 모델 `InsightFace` (CPU 실행)
 
 ## 배포 환경 (RunPod)
 
 | 환경 변수    | 값                         | 추가 설정                            |
 | -------- | ------------------------- | -------------------------------- |
-| Workload | PyTorch-2.8.0 CUDA 12.8.1 | Exposed TCP ports `9000`, `9001` |
+| Workload | PyTorch-2.8.0 CUDA 12.8.1 | Exposed TCP ports `9000`, `9001`, `9002` |
 | GPU      | EU-RO-1 RTX4090           | x 1                              |
 | Storage  | Container dist 50GB       | Network Volume 40GB `/workspace` |
 

@@ -1,0 +1,14 @@
+name: fridai-face-cpu
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  # opencv-python이 쓰는 시스템 라이브러리
+  - libgl
+  - glib
+  - pip:
+      - fastapi>=0.110
+      - uvicorn[standard]>=0.29
+      - python-multipart>=0.0.9
+      - insightface==2.2
