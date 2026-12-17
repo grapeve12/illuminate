@@ -1,10 +1,12 @@
-# DB 연결(engine), 세션, ORM Base를 정의한다.
+# DB 연결, 세션, 테이블(Job)을 정의한다.
 import os
 from collections.abc import Generator
+from datetime import datetime
+from enum import Enum
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 load_dotenv()
 
@@ -22,3 +24,22 @@ class Base(DeclarativeBase):
 def get_db() -> Generator[Session]:
     with SessionLocal() as db:
         yield db
+
+
+class JobStatus(str, Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    status: Mapped[str]
+    retry_count: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime | None] = mapped_column(default=datetime.now)
+    started_at: Mapped[datetime | None]
+    completed_at: Mapped[datetime | None]

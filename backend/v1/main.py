@@ -5,8 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src.db import Base, engine
-from src.exceptions import AppError
 from src.router import router
+from src.service import AppError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s - %(message)s")
 Base.metadata.create_all(engine)

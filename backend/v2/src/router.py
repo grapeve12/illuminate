@@ -1,15 +1,31 @@
+# API 요청/응답 형식과 엔드포인트를 정의한다.
+from datetime import datetime
+
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse
 
-from src.db import SessionLocal, get_db
+from src.db import Job, JobStatus, SessionLocal, get_db
 from src.events import subscribe
-from src.models import Job
-from src.repository import JobRepository
-from src.schemas import JobResponse, JobUpdate
-from src.service import JobService
+from src.service import JobRepository, JobService
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+class JobUpdate(BaseModel):
+    status: JobStatus
+
+
+class JobResponse(BaseModel):
+    id: int
+    status: str
+    retry_count: int
+    created_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+
+    model_config = {"from_attributes": True}
 
 
 # scope="function": 응답 전에 세션을 닫아, SSE 스트림이 열려 있는 동안 DB 연결을 붙잡지 않게 한다.

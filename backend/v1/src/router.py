@@ -1,14 +1,26 @@
+# API 요청/응답 형식과 엔드포인트를 정의한다.
+from datetime import datetime
+
 from fastapi import APIRouter, BackgroundTasks, Depends
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from src.db import get_db
-from src.executor import execute
-from src.models import Job
-from src.repository import JobRepository
-from src.schemas import JobResponse
-from src.service import JobService
+from src.db import Job, get_db
+from src.service import JobRepository, JobService
+from worker import execute
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+class JobResponse(BaseModel):
+    id: int
+    status: str
+    retry_count: int
+    created_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+
+    model_config = {"from_attributes": True}
 
 
 # scope="function": 응답 전에 세션을 닫아, BackgroundTask가 도는 동안 DB 연결을 붙잡지 않게 한다.

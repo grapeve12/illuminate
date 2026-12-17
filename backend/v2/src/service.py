@@ -1,10 +1,11 @@
+# Job의 규칙(JobService)과 DB 접근(JobRepository)을 정의한다.
 from datetime import datetime
 
+from sqlalchemy.orm import Session
+
+from src.db import Job, JobStatus
 from src.events import publish
-from src.exceptions import InvalidStateTransitionError, NotFoundError
-from src.models import Job, JobStatus
 from src.queue import enqueue
-from src.repository import JobRepository
 
 # 여기에 없는 상태(COMPLETED, FAILED, CANCELLED)는 종료 상태다.
 ALLOWED_TRANSITIONS = {
@@ -17,6 +18,39 @@ ALLOWED_TRANSITIONS = {
         JobStatus.CANCELLED,
     },
 }
+
+
+class AppError(Exception):
+    status_code = 500
+
+
+class NotFoundError(AppError):
+    status_code = 404
+
+
+class InvalidStateTransitionError(AppError):
+    status_code = 409
+
+
+class JobRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_by_id(self, job_id: int) -> Job | None:
+        return self.db.query(Job).filter(Job.id == job_id).first()
+
+    def get_all(self) -> list[Job]:
+        return self.db.query(Job).all()
+
+    def save(self, job: Job) -> Job:
+        self.db.add(job)
+        self.db.commit()
+        self.db.refresh(job)
+        return job
+
+    def delete(self, job: Job) -> None:
+        self.db.delete(job)
+        self.db.commit()
 
 
 class JobService:

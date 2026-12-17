@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator, Callable
 
 import redis.asyncio as aioredis
 
-from src.models import JobStatus
+from src.db import JobStatus
 from src.queue import redis_client
 
 

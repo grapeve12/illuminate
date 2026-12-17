@@ -2,8 +2,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from src.db import Base, engine
-from src.exceptions import AppError
 from src.router import router
+from src.service import AppError
 
 Base.metadata.create_all(engine)
 

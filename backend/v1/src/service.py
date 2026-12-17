@@ -1,8 +1,31 @@
+# Job의 규칙(JobService)과 DB 접근(JobRepository)을 정의한다.
 from datetime import datetime
 
-from src.exceptions import NotFoundError
-from src.models import Job, JobStatus
-from src.repository import JobRepository
+from sqlalchemy.orm import Session
+
+from src.db import Job, JobStatus
+
+
+class AppError(Exception):
+    status_code = 500
+
+
+class NotFoundError(AppError):
+    status_code = 404
+
+
+class JobRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_by_id(self, job_id: int) -> Job | None:
+        return self.db.query(Job).filter(Job.id == job_id).first()
+
+    def save(self, job: Job) -> Job:
+        self.db.add(job)
+        self.db.commit()
+        self.db.refresh(job)
+        return job
 
 
 class JobService:

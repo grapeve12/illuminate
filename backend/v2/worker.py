@@ -1,16 +1,44 @@
 # Redis 큐에서 Job을 꺼내 실행하는 Worker 프로세스.
 import logging
+import os
 import signal
 
 import redis
 
-from src.executor import execute
-from src.queue import dequeue
+from src.db import JobStatus, SessionLocal
+from src.model_client import run_inference
+from src.queue import dequeue, enqueue
+from src.service import JobRepository, JobService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s - %(message)s")
 logger = logging.getLogger("worker")
 
+MAX_RETRIES = 3
+# true면 재시도 없이 바로 FAILED 처리한다 (재시도가 없는 v1과 같은 조건으로 비교하기 위함).
+BENCHMARK_MODE = os.getenv("BENCHMARK_MODE", "false").lower() == "true"
+
 running = True
+
+
+def execute(job_id: int) -> None:
+    with SessionLocal() as db:
+        service = JobService(JobRepository(db))
+        service.update_status(job_id, JobStatus.RUNNING)
+        logger.info(f"Job {job_id} 처리 시작")
+        try:
+            run_inference()
+            service.update_status(job_id, JobStatus.COMPLETED)
+            logger.info(f"Job {job_id} 완료")
+        except Exception as e:
+            logger.error(f"Job {job_id} 실행 실패: {e}")
+            if (
+                not BENCHMARK_MODE
+                and service.increment_retry_count(job_id).retry_count <= MAX_RETRIES
+            ):
+                service.update_status(job_id, JobStatus.PENDING)
+                enqueue(job_id)
+            else:
+                service.update_status(job_id, JobStatus.FAILED)
 
 
 def stop(_signum: int, _frame: object) -> None:

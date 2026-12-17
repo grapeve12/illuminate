@@ -1,13 +1,11 @@
 # Job 하나를 실행한다. API 프로세스의 BackgroundTasks가 호출한다.
 import logging
 
-from src.db import SessionLocal
+from src.db import JobStatus, SessionLocal
 from src.model_client import run_inference
-from src.models import JobStatus
-from src.repository import JobRepository
-from src.service import JobService
+from src.service import JobRepository, JobService
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("worker")
 
 
 def execute(job_id: int) -> None:
