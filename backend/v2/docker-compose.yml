@@ -48,11 +48,11 @@ services:
       DB_USER: postgres
       DB_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
       REDIS_HOST: redis
-    ports:
-      - "${API_PORT:-8000}:8000"
       # 비어 있으면 이미지를 로컬 볼륨에 저장한다. EC2에서는 deploy.sh가 리전을 채운다.
       S3_BUCKET: ${S3_BUCKET:-}
       AWS_REGION: ${AWS_REGION:-}
+    ports:
+      - "${API_PORT:-8000}:8000"
     volumes:
       - images:/app/images  # worker와 함께 쓴다
     restart: unless-stopped
