@@ -1,4 +1,5 @@
 import os
+import time
 
 import cv2
 import numpy as np
@@ -91,6 +92,34 @@ def create_upsampler():
 UPSAMPLER = create_upsampler()
 
 # -------------------------
+# 구간별 시간 측정
+# -------------------------
+gpu_seconds = 0.0
+gpu_started = 0.0
+
+
+def _now() -> float:
+    """GPU에 맡긴 작업이 끝날 때까지 기다린 뒤의 시각. 기다리지 않으면 GPU 시간이 짧게 잡힌다."""
+    if DEVICE == "cuda":
+        torch.cuda.synchronize()
+    return time.perf_counter()
+
+
+def _gpu_start(*_) -> None:
+    global gpu_started
+    gpu_started = _now()
+
+
+def _gpu_end(*_) -> None:
+    global gpu_seconds
+    gpu_seconds += _now() - gpu_started
+
+
+UPSAMPLER.model.register_forward_pre_hook(_gpu_start)
+UPSAMPLER.model.register_forward_hook(_gpu_end)
+
+
+# -------------------------
 # GFPGAN face_enhancer 초기화
 # -------------------------
 FACE_ENHANCER = None
@@ -144,16 +173,26 @@ async def upscale(
       - 선택적으로 face_enhance 필드(True/False)
       - 응답은 처리된 이미지를 PNG 바이너리로 반환
     """
+    global gpu_seconds
     data = await image.read()
+    gpu_seconds = 0.0
+    t0 = time.perf_counter()
     arr = np.frombuffer(data, np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:
         return Response(status_code=400, content=b"invalid image")
 
+    t1 = time.perf_counter()
     out = run_realesrgan_bgr(img, use_face_enhance=face_enhance)
+    t2 = time.perf_counter()
 
     ok, buf = cv2.imencode(".png", out)
     if not ok:
         return Response(status_code=500, content=b"encode error")
 
+    t3 = time.perf_counter()
+    print(
+        f"[TIMING] upscale {img.shape[1]}x{img.shape[0]}  해제 {t1 - t0:.3f}s  GPU {gpu_seconds:.3f}s"
+        f"  전후처리 {t2 - t1 - gpu_seconds:.3f}s  압축 {t3 - t2:.3f}s  합계 {t3 - t0:.3f}s"
+    )
     return Response(content=buf.tobytes(), media_type="image/png")
