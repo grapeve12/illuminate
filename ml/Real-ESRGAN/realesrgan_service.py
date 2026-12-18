@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 
 import cv2
@@ -91,6 +92,9 @@ def create_upsampler():
 
 UPSAMPLER = create_upsampler()
 
+# UPSAMPLER는 처리 중인 이미지를 객체 안에 저장하므로, 동시에 실행하면 요청끼리 이미지가 섞인다.
+gpu_lock = threading.Lock()
+
 # -------------------------
 # 구간별 시간 측정
 # -------------------------
@@ -163,7 +167,7 @@ def run_realesrgan_bgr(img_bgr: np.ndarray, use_face_enhance: bool) -> np.ndarra
 
 
 @app.post("/upscale")
-async def upscale(
+def upscale(
     image: UploadFile = File(...),
     face_enhance: bool = Form(True),  # 프론트에서 넘겨주는 flag, 기본 True
 ):
@@ -173,9 +177,10 @@ async def upscale(
       - 선택적으로 face_enhance 필드(True/False)
       - 응답은 처리된 이미지를 PNG 바이너리로 반환
     """
+    # async def가 아니므로 요청마다 다른 스레드에서 실행된다.
+    # GPU 구간만 하나씩 실행하고, 그동안 다른 요청은 PNG 해제와 압축을 한다.
     global gpu_seconds
-    data = await image.read()
-    gpu_seconds = 0.0
+    data = image.file.read()
     t0 = time.perf_counter()
     arr = np.frombuffer(data, np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -183,16 +188,20 @@ async def upscale(
         return Response(status_code=400, content=b"invalid image")
 
     t1 = time.perf_counter()
-    out = run_realesrgan_bgr(img, use_face_enhance=face_enhance)
-    t2 = time.perf_counter()
+    with gpu_lock:
+        t2 = time.perf_counter()
+        gpu_seconds = 0.0
+        out = run_realesrgan_bgr(img, use_face_enhance=face_enhance)
+        gpu = gpu_seconds
+        t3 = time.perf_counter()
 
     ok, buf = cv2.imencode(".png", out)
     if not ok:
         return Response(status_code=500, content=b"encode error")
 
-    t3 = time.perf_counter()
+    t4 = time.perf_counter()
     print(
-        f"[TIMING] upscale {img.shape[1]}x{img.shape[0]}  해제 {t1 - t0:.3f}s  GPU {gpu_seconds:.3f}s"
-        f"  전후처리 {t2 - t1 - gpu_seconds:.3f}s  압축 {t3 - t2:.3f}s  합계 {t3 - t0:.3f}s"
+        f"[TIMING] upscale {img.shape[1]}x{img.shape[0]}  해제 {t1 - t0:.3f}s  대기 {t2 - t1:.3f}s  GPU {gpu:.3f}s"
+        f"  전후처리 {t3 - t2 - gpu:.3f}s  압축 {t4 - t3:.3f}s  합계 {t4 - t0:.3f}s"
     )
     return Response(content=buf.tobytes(), media_type="image/png")
