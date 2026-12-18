@@ -1,18 +1,33 @@
-# 이미지를 저장한다. DB에는 save()가 돌려준 URI(/images/<이름>.png)만 기록한다.
-# S3_BUCKET이 있으면 S3에, 없으면 로컬 폴더(IMAGE_DIR)에 저장한다.
+# S3_BUCKET이 있으면 S3에, 없으면 로컬 폴더(IMAGE_DIR)에 이미지(전, 중간, 후)를 저장한다.
+# DB에는 URI만 기록한다.
 import os
 import uuid
 from pathlib import Path
 
 import boto3
+from botocore.config import Config
 
 IMAGE_DIR = Path(os.getenv("IMAGE_DIR", "images"))
 IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 S3_BUCKET = os.getenv("S3_BUCKET", "")
+AWS_REGION = os.getenv("AWS_REGION", "")
 PRESIGNED_URL_SECONDS = 600
 
+if S3_BUCKET and not AWS_REGION:
+    raise RuntimeError("S3_BUCKET을 쓰려면 AWS_REGION이 필요합니다.")
+
 # 자격 증명은 EC2에 연결한 IAM 역할에서 boto3가 자동으로 가져온다.
-s3 = boto3.client("s3", region_name=os.getenv("AWS_REGION") or None) if S3_BUCKET else None
+# 서명된 주소는 버킷 리전의 주소와 SigV4로 만든다. 전역 주소나 SigV2로 만들면
+# 최근 리전(eu-central-1 등)에서 리다이렉트되거나 거부된다.
+s3 = (
+    boto3.client(
+        "s3",
+        region_name=AWS_REGION,
+        config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+    )
+    if S3_BUCKET
+    else None
+)
 
 
 def _key(uri: str) -> str:
