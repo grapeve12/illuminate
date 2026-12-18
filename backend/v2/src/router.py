@@ -75,4 +75,7 @@ def stream_job_events(
     job_id: int, service: JobService = Depends(get_job_service)
 ) -> EventSourceResponse:
     service.get_job(job_id)  # 없는 Job이면 스트림을 열기 전에 404를 반환한다.
-    return EventSourceResponse(subscribe(job_id, _get_status))
+    # no-transform: 중간 프록시(Next.js rewrites 등)가 압축하느라 이벤트를 모아 두지 않게 한다.
+    return EventSourceResponse(
+        subscribe(job_id, _get_status), headers={"Cache-Control": "no-store, no-transform"}
+    )
