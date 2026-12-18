@@ -63,20 +63,28 @@ imds() {
   curl -sf -m 2 -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"
 }
 AWS_REGION=$(imds placement/region) || die "EC2 메타데이터를 읽을 수 없습니다. EC2 인스턴스에서 실행하세요."
-export AWS_REGION
 PUBLIC_IP=$(imds public-ipv4 || echo "<EC2 공인 IP>")
+# .env에 적어 두어야 `docker compose up`을 직접 실행해도 리전이 빠지지 않는다.
+for entry in "${VERSIONS[@]}"; do
+  IFS='|' read -r version _ _ <<< "$entry"
+  sed -i '/^AWS_REGION=/d' "$version/.env"
+  echo "AWS_REGION=$AWS_REGION" >> "$version/.env"
+done
 
 # 4. 빌드 + 실행
 for entry in "${VERSIONS[@]}"; do
   IFS='|' read -r version _ _ <<< "$entry"
   echo "$version 빌드 및 실행 중..."
-  (cd "$version" && sudo AWS_REGION="$AWS_REGION" docker compose up -d --build)
+  (cd "$version" && sudo docker compose up -d --build)
 done
 
 # 5. 확인: API 응답, 그리고 S3를 쓰면 컨테이너 안에서 버킷에 접근할 수 있는지
-S3_CHECK='from src.storage import s3, S3_BUCKET
+# 서명된 주소를 실제로 열어 본다 (브라우저가 이미지를 받을 때와 같은 방식).
+S3_CHECK='from urllib.request import urlopen
+from src.storage import s3, S3_BUCKET
 if s3:
     s3.head_bucket(Bucket=S3_BUCKET)
+    urlopen(s3.generate_presigned_url("list_objects_v2", Params={"Bucket": S3_BUCKET, "MaxKeys": 1}))
 print("S3: " + S3_BUCKET if s3 else "로컬 볼륨")'
 for entry in "${VERSIONS[@]}"; do
   IFS='|' read -r version api_port _ <<< "$entry"
