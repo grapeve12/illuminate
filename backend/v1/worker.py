@@ -20,7 +20,6 @@ def execute(job_id: int) -> None:
             if input_uri:
                 service.set_enhanced_uri(job_id, save(enhanced))
             result = upscale(enhanced)
-            # 샘플로 실행한 벤치마크 Job은 결과를 저장하지 않는다.
             result_uri = save(result) if input_uri else None
             service.update_status(job_id, JobStatus.COMPLETED, result_uri=result_uri)
             logger.info(f"Job {job_id} 완료")

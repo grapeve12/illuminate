@@ -8,6 +8,7 @@ import requests
 RETINEX_URL = os.getenv("RETINEX_URL", "")
 REALESRGAN_URL = os.getenv("REALESRGAN_URL", "")
 MODEL_TIMEOUT = float(os.getenv("MODEL_TIMEOUT", "120"))
+
 INPUT_IMAGE_PATH = os.getenv("INPUT_IMAGE_PATH", "/app/assets/sample.png")
 PROCESSING_TIME_SECONDS = float(os.getenv("PROCESSING_TIME_SECONDS", "10"))
 

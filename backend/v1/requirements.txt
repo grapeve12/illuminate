@@ -5,3 +5,4 @@ psycopg[binary]
 python-dotenv
 requests
 python-multipart
+boto3

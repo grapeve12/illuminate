@@ -1,93 +1,89 @@
+name: illuminate-v2
+
+# 로그 파일이 디스크를 채우지 않도록 컨테이너당 10MB x 3개까지만 남긴다.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
-  postgres:
+  db:
     image: postgres:17
-    container_name: ai-job-postgres
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-ai_job_db}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432" # 서버 안에서만 접속 가능
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_job_db}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+    logging: *logging
 
   redis:
     image: redis:7
-    container_name: ai-job-redis
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+    logging: *logging
 
   api:
     build: .
-    image: ai-inference-server:latest
-    container_name: ai-inference-server
-    working_dir: /app
     depends_on:
-      postgres:
+      db:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
-      DB_HOST: postgres
+      DB_HOST: db
       DB_PORT: "5432"
-      DB_NAME: ${POSTGRES_DB:-ai_job_db}
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
       REDIS_HOST: redis
-      REDIS_PORT: "6379"
     ports:
       - "${API_PORT:-8000}:8000"
+      # 비어 있으면 이미지를 로컬 볼륨에 저장한다. EC2에서는 deploy.sh가 리전을 채운다.
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-}
     volumes:
       - images:/app/images  # worker와 함께 쓴다
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2)"]
-      interval: 20s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+    logging: *logging
 
   worker:
     build: .
-    image: ai-inference-worker:latest
-    # container_name을 지정하지 않는다: `docker compose up -d --scale worker=N`으로 Worker 수를 늘릴 수 있게 하기 위함.
-    working_dir: /app
+    # `docker compose up -d --scale worker=N`으로 Worker 수를 늘릴 수 있다.
     depends_on:
-      postgres:
+      db:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
-      DB_HOST: postgres
+      DB_HOST: db
       DB_PORT: "5432"
-      DB_NAME: ${POSTGRES_DB:-ai_job_db}
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
       REDIS_HOST: redis
-      REDIS_PORT: "6379"
-      # 모델 서버 URL (.env에서 지정). 비어 있으면 sleep 시뮬레이션으로 동작한다.
-      RETINEX_URL: ${RETINEX_URL:-}
-      REALESRGAN_URL: ${REALESRGAN_URL:-}
-      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-120}
-      INPUT_IMAGE_PATH: /app/assets/sample.png
-      PROCESSING_TIME_SECONDS: ${PROCESSING_TIME_SECONDS:-10}
-      BENCHMARK_MODE: ${BENCHMARK_MODE:-false}
+      RETINEX_URL: ${RETINEX_URL?.env에 RETINEX_URL을 설정하세요 (시뮬레이션은 빈 값)}
+      REALESRGAN_URL: ${REALESRGAN_URL?.env에 REALESRGAN_URL을 설정하세요 (시뮬레이션은 빈 값)}
+      # 비어 있으면 이미지를 로컬 볼륨에 저장한다. EC2에서는 deploy.sh가 리전을 채운다.
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-}
     volumes:
-      - ./assets:/app/assets:ro
       - images:/app/images
     command: ["python", "worker.py"]
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   images:
-  postgres_data:
+  pgdata:

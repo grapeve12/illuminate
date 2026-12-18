@@ -1,42 +1,51 @@
+name: illuminate-v1
+
+# 로그 파일이 디스크를 채우지 않도록 컨테이너당 10MB x 3개까지만 남긴다.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     environment:
-      PROCESSING_TIME_SECONDS: ${PROCESSING_TIME_SECONDS:-10}
-      # 모델 서버 URL (.env에서 지정). 비어 있으면 sleep 시뮬레이션으로 동작한다.
-      RETINEX_URL: ${RETINEX_URL:-}
-      REALESRGAN_URL: ${REALESRGAN_URL:-}
-      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-120}
-      INPUT_IMAGE_PATH: /app/assets/sample.png
-      DB_HOST: "db"
+      DB_HOST: db
       DB_PORT: "5432"
-      DB_NAME: "fridai"
-      DB_USER: "fridai"
-      DB_PASSWORD: "fridai"
+      DB_NAME: postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
+      RETINEX_URL: ${RETINEX_URL?.env에 RETINEX_URL을 설정하세요 (시뮬레이션은 빈 값)}
+      REALESRGAN_URL: ${REALESRGAN_URL?.env에 REALESRGAN_URL을 설정하세요 (시뮬레이션은 빈 값)}
+      # 비어 있으면 이미지를 로컬 볼륨에 저장한다. EC2에서는 deploy.sh가 리전을 채운다.
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-}
     volumes:
-      - ./assets:/app/assets:ro
       - images:/app/images
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
 
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: "fridai"
-      POSTGRES_USER: "fridai"
-      POSTGRES_PASSWORD: "fridai"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD를 설정하세요}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432" # 서버 안에서만 접속 가능
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fridai -d fridai"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 2s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
+    logging: *logging
 
 volumes:
   images:
